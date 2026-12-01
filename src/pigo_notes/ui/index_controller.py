@@ -39,6 +39,7 @@ class IndexController(QObject):
     refreshFinished = Signal(int, object, str)
     tagsFinished = Signal(int, object, str)
     statusChanged = Signal(str)
+    treeFinished = Signal(int, object, str)
 
     def __init__(self, config: VaultConfig, *, service_factory: Callable[[VaultConfig], object] | None = None) -> None:
         super().__init__()
@@ -137,6 +138,10 @@ class IndexController(QObject):
 
         self._submit(session, 0, "tags", tags)
 
+    def request_tree(self, vault, request: int) -> None:
+        if not self._shutting_down:
+            self._submit(self._session, request, "tree", vault.list_notes)
+
     def resolve_link(self, source_path, target):
         """Resolve one clicked link against this Vault's local index, never a filesystem scan."""
         return self._service_factory(self._config).resolve(source_path, target)
@@ -163,7 +168,9 @@ class IndexController(QObject):
             return
         if session != self._session:
             return
-        if kind == "search" and request == self._request:
+        if kind == "tree":
+            self.treeFinished.emit(request, result, error)
+        elif kind == "search" and request == self._request:
             self.searchFinished.emit(session, request, result or [], error)
             self.statusChanged.emit(error or "")
         elif kind == "context" and not error and isinstance(result, tuple):

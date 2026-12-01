@@ -34,7 +34,7 @@ class ReadingSessionService:
 
     def record(self, relative_path: Path) -> list[Path]:
         if not self._valid(relative_path.as_posix()) or not self._exists(relative_path):
-            raise ValueError("Only existing Vault-relative Markdown paths can be recorded")
+            raise ValueError("Only existing Vault-relative document paths can be recorded")
         state = self._read_state()
         history = [Path(item) for item in state.get("history", []) if self._valid(item)]
         index = self._history_index(state, len(history))
@@ -112,4 +112,4 @@ class ReadingSessionService:
         if not isinstance(value, str) or not value.strip():
             return False
         path = Path(value)
-        return not path.is_absolute() and ".." not in path.parts and path.suffix.casefold() == ".md"
+        return not path.is_absolute() and ".." not in path.parts and path.suffix.casefold() in {".md", ".html", ".htm"}

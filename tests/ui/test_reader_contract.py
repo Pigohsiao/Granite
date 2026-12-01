@@ -47,11 +47,13 @@ def test_failed_open_preserves_current_preview(isolated_config, qt_app) -> None:
     window = MainWindow(isolated_config)
     window._set_current_note(Path("Current.md"))
     before_html = window.note_preview.toHtml()
+    before_history = window._reading_session._read_state()
 
-    with pytest.raises(FileNotFoundError):
-        window._set_current_note(Path("Missing.md"))
+    assert window._set_current_note(Path("Missing.md")) is False
 
     assert window.current_note == Path("Current.md")
     assert window.note_preview.toHtml() == before_html
+    assert window._reading_session._read_state() == before_history
+    assert "無法開啟" in window.statusBar().currentMessage()
     window.close()
     qt_app.processEvents()

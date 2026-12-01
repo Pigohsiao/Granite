@@ -16,6 +16,8 @@ class TaskService:
     def list_tasks(self) -> list[Task]:
         tasks: list[Task] = []
         for note in self._vault.list_notes():
+            if note.relative_path.suffix.casefold() != '.md':
+                continue
             for line_number, line in enumerate(self._vault.read_note(note.relative_path).splitlines()):
                 match = self._TASK.match(line)
                 if match:

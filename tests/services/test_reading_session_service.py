@@ -71,3 +71,20 @@ def test_corrupt_history_state_recovers_without_crashing(tmp_path):
 
     assert history.recent() == []
     assert history.move_history(-1) is None
+
+
+def test_html_history_survives_reload_navigation_and_pruning(tmp_path):
+    root = tmp_path / "vault"
+    root.mkdir()
+    for name in ("a.md", "b.HTML", "c.HtM"):
+        (root / name).write_text("text", encoding="utf-8")
+    history = ReadingSessionService(tmp_path / "app", root)
+    for name in ("a.md", "b.HTML", "c.HtM"):
+        history.record(Path(name))
+    history.set_position(Path("b.HTML"), 52)
+    history = ReadingSessionService(tmp_path / "app", root)
+    assert history.move_history(-1) == Path("b.HTML")
+    assert history.position(Path("b.HTML")) == 52
+    assert history.move_history(1) == Path("c.HtM")
+    (root / "c.HtM").unlink()
+    assert Path("c.HtM") not in history.recent()

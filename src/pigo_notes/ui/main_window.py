@@ -35,6 +35,7 @@ from PySide6.QtWidgets import (
 
 from pigo_notes.config import VaultConfig
 from pigo_notes.services.markdown_service import MarkdownService
+from pigo_notes.services.html_service import HtmlService
 from pigo_notes.services.recycle_bin_service import RecycleBinService
 from pigo_notes.services.reading_session_service import ReadingSessionService
 from pigo_notes.services.vault_service import VaultService
@@ -173,6 +174,8 @@ class MainWindow(QMainWindow):
         self._index_controller.contextFinished.connect(self._note_context_finished)
         self._index_controller.tagsFinished.connect(self._tags_finished)
         self._index_controller.refreshFinished.connect(self._refresh_finished)
+        self._index_controller.treeFinished.connect(self._tree_scan_finished)
+        self._tree_scan_id = 0
         self.navigation_panel.tagsRequested.connect(self._index_controller.request_tags)
         self._reading_session = ReadingSessionService(config.app_root, config.vault_root)
         self.navigation_panel.set_recent(self._reading_session.recent())
@@ -296,7 +299,7 @@ class MainWindow(QMainWindow):
 
         refresh = QAction("↻", self)
         refresh.setToolTip("重新掃描檔案樹")
-        refresh.triggered.connect(self.refresh_tree)
+        refresh.triggered.connect(self._request_tree_refresh)
         toolbar.addAction(refresh)
 
         self.select_vault_action = QAction("📂", self)
@@ -342,12 +345,28 @@ class MainWindow(QMainWindow):
         self._recycle_bin = RecycleBinService(new_root)
         self._current_note = None
         self.note_preview.clear()
-        self.refresh_tree()
         self.navigation_panel.clear_results()
         self._index_controller.start_vault(self._config)
         self._reading_session = ReadingSessionService(self._config.app_root, self._config.vault_root)
         self.navigation_panel.set_recent(self._reading_session.recent())
         self._save_settings()
+        self.note_tree.clear()
+        self._request_tree_refresh()
+
+    def _request_tree_refresh(self) -> None:
+        self._tree_scan_id += 1
+        self._tree_expanded = self._expanded_folder_paths()
+        self.statusBar().showMessage("正在載入資料夾…")
+        self._index_controller.request_tree(self._vault, self._tree_scan_id)
+
+    def _tree_scan_finished(self, request: int, notes: object, error: str) -> None:
+        if request != self._tree_scan_id:
+            return
+        if error:
+            self.statusBar().showMessage(f"無法載入資料夾：{error}")
+            return
+        self._populate_tree(notes, self._tree_expanded)
+        self.statusBar().showMessage("資料夾已載入")
 
     def refresh_tree(
         self,
@@ -355,10 +374,14 @@ class MainWindow(QMainWindow):
         expanded_folders: set[Path] | None = None,
         tree_position: _TreePosition | None = None,
     ) -> None:
+        self._tree_scan_id += 1
+        self._populate_tree(self._vault.list_notes(), expanded_folders, tree_position)
+
+    def _populate_tree(self, notes, expanded_folders=None, tree_position=None) -> None:
         self.note_tree.clear()
         folders: dict[Path, QTreeWidgetItem] = {}
         items_by_path: dict[Path, QTreeWidgetItem] = {}
-        for note in self._vault.list_notes():
+        for note in notes:
             parent = self._ensure_folder(note.relative_path.parent, folders)
             items_by_path.update(folders)
             item = QTreeWidgetItem([note.relative_path.name])
@@ -623,22 +646,33 @@ class MainWindow(QMainWindow):
         if item_kind == "file" and isinstance(relative_path, Path):
             self._set_current_note(relative_path)
 
-    def _set_current_note(self, relative_path: Path, *, expand_tree: bool = True, record_history: bool = True) -> None:
+    def _set_current_note(self, relative_path: Path, *, expand_tree: bool = True, record_history: bool = True) -> bool:
+        try:
+            content = self._vault.read_note(relative_path)
+            is_html = relative_path.suffix.casefold() in {".html", ".htm"}
+            rendered = HtmlService.render(content) if is_html else self._markdown.render(content)
+        except (OSError, UnicodeError, ValueError) as error:
+            self.statusBar().showMessage(f"無法開啟文件：{error}")
+            return False
         if self._current_note is not None:
             self._reading_session.set_position(
                 self._current_note, self.note_preview.verticalScrollBar().value()
             )
-        content = self._vault.read_note(relative_path)
         self._current_note = relative_path
-        self.note_preview.setHtml(self._markdown.render(content))
+        self.note_preview.setHtml(rendered)
         if record_history:
             self._reading_session.record(relative_path)
         self.navigation_panel.set_recent(self._reading_session.recent())
-        QTimer.singleShot(0, lambda: self.note_preview.verticalScrollBar().setValue(self._reading_session.position(relative_path)))
+        QTimer.singleShot(0, lambda: self.note_preview.verticalScrollBar().setValue(self._reading_session.position(relative_path)) if self._current_note == relative_path else None)
         self._update_history_actions()
         if expand_tree:
             self._expand_note_ancestors(relative_path)
-        self._index_controller.request_note_context(relative_path, source=content)
+        if is_html:
+            self.note_details.properties_text.setText("HTML 文件沒有 Properties")
+            self.note_details.backlink_list.clear()
+        else:
+            self._index_controller.request_note_context(relative_path, source=content)
+        return True
 
     def _save_preview_position(self) -> None:
         if self._current_note is not None and hasattr(self, "_reading_session"):
@@ -649,7 +683,8 @@ class MainWindow(QMainWindow):
         if path is None:
             return
         try:
-            self._set_current_note(path, record_history=False)
+            if not self._set_current_note(path, record_history=False):
+                self._reading_session.move_history(-direction)
         except (OSError, UnicodeError, ValueError):
             self.statusBar().showMessage("閱讀歷史中的筆記已不存在")
         self._update_history_actions()
@@ -703,14 +738,15 @@ class MainWindow(QMainWindow):
         else:
             resolved = resolution.candidates[0]
         try:
-            self._set_current_note(resolved)
+            if not self._set_current_note(resolved):
+                return
             if resolution.fragment:
                 self.statusBar().showMessage(f"已開啟 {resolved.as_posix()}（片段 #{resolution.fragment} 尚未定位）")
         except (OSError, UnicodeError, ValueError) as error:
             self.statusBar().showMessage(f"無法開啟筆記：{error}")
 
     def _note_context_finished(self, _session: int, path: object, properties: object, backlinks: object, _error: str) -> None:
-        if path != self._current_note:
+        if path != self._current_note or self._current_note is None or self._current_note.suffix.casefold() != ".md":
             return
         self.note_details.properties_text.setText(
             json.dumps(properties, ensure_ascii=False, indent=2) if properties else "沒有 Properties"

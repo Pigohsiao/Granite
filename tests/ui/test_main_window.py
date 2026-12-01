@@ -1,5 +1,6 @@
 import os
 import json
+import time
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -160,6 +161,10 @@ def test_selecting_vault_folder_switches_tree_clears_preview_and_persists(tmp_pa
     assert window._config.vault_root == new_vault
     assert window.current_note is None
     assert window.note_preview.toPlainText() == ""
+    deadline = time.monotonic() + 5
+    while window.note_tree.topLevelItemCount() == 0 and time.monotonic() < deadline:
+        app.processEvents()
+        time.sleep(0.01)
     assert window.note_tree.topLevelItem(0).text(0) == "New"
     settings = json.loads(window._settings_path.read_text(encoding="utf-8"))
     assert settings["vault_root"] == str(new_vault)

@@ -1,6 +1,6 @@
 # Pigo Notes App
 
-Windows 本機版 Markdown Vault 唯讀工具，直接操作 `C:\Users\hsi67063\Documents\Pigo_Obsidian`，不複製、搬移或修改筆記。
+Windows 本機版 Vault 唯讀工具，支援 Markdown（`.md`）與 HTML（`.html`、`.htm`，副檔名不分大小寫），直接讀取 Vault 文件。
 
 ## 啟動
 
@@ -12,8 +12,13 @@ Windows 本機版 Markdown Vault 唯讀工具，直接操作 `C:\Users\hsi67063\
 
 ## 目前功能
 
-- Obsidian 風格雙欄專注模式：左側檔案總管、右側 Markdown 唯讀預覽。
+- Obsidian 風格雙欄專注模式：左側檔案總管、右側 Markdown 或 HTML 唯讀預覽。
+- HTML 支援標題、段落、粗斜體、清單、程式碼及表格等安全子集；不執行 JavaScript，也不保證完整 CSS 外觀。圖片不自動載入，可能以替代文字顯示。
+- 文件以 UTF-8 讀取，支援 UTF-8 BOM；搜尋、標籤、反向連結與索引僅涵蓋 Markdown。
 - 依 Vault 資料夾結構縮排顯示；所有資料夾預設收合。
+- 可使用工具列的資料夾按鈕切換 Vault；切換後會在背景掃描，完成後更新檔案樹並記住選擇的路徑。
+- 使用工具列既有的重新掃描按鈕，重新載入目前資料夾的內容。掃描會略過隱藏／系統資料夾和目錄連結。
+- 目前啟動時第一次建立檔案樹仍為同步載入；大型資料夾可能使啟動暫時無回應，且大量結果建立樹狀項目時仍可能短暫卡頓。
 - 首次啟動／手動刷新會在背景建立本機 SQLite 索引；索引位於 app data，不寫入 Vault。一般開啟筆記只讀取所選檔案。
 - 左側可切換檔案、全文搜尋、最近閱讀、標籤；搜尋支援中英文、字面子字串、分頁與標籤篩選。
 - Markdown wikilink 可安全導覽，重名時先讓使用者選擇；右側有可收合的反向連結與唯讀 Properties。
@@ -33,5 +38,6 @@ Windows 本機版 Markdown Vault 唯讀工具，直接操作 `C:\Users\hsi67063\
 
 ```powershell
 $env:QT_QPA_PLATFORM = "offscreen"
-& ".\.venv\Scripts\python.exe" -m pytest -v --basetemp .tmp_pytest
+$env:PYTHONDONTWRITEBYTECODE = "1"
+& ".\.venv\Scripts\python.exe" -m pytest -q -p no:cacheprovider
 ```

@@ -2,6 +2,8 @@
 
 from datetime import date
 from pathlib import Path
+import os
+import stat
 
 from pigo_notes.models import Note
 
@@ -14,15 +16,28 @@ class VaultService:
 
     def list_notes(self) -> list[Note]:
         notes: list[Note] = []
-        for candidate in self._vault_root.rglob("*.md"):
-            relative = candidate.relative_to(self._vault_root)
-            if self._is_skipped(relative):
-                continue
-            notes.append(Note(relative))
+        for current, directories, filenames in os.walk(self._vault_root, topdown=True, followlinks=False):
+            parent = Path(current)
+            kept = []
+            for name in directories:
+                folder = parent / name
+                if name.startswith('.') or self._is_hidden(folder) or folder.is_symlink() or (hasattr(folder, 'is_junction') and folder.is_junction()):
+                    continue
+                kept.append(name)
+            directories[:] = kept
+            for name in filenames:
+                candidate = parent / name
+                if name.startswith('.') or candidate.suffix.casefold() not in {".md", ".html", ".htm"} or self._is_hidden(candidate) or not candidate.is_file():
+                    continue
+                try:
+                    candidate.resolve().relative_to(self._vault_root)
+                except (OSError, ValueError):
+                    continue
+                notes.append(Note(candidate.relative_to(self._vault_root)))
         return sorted(notes, key=lambda note: note.relative_path.as_posix().lower())
 
     def read_note(self, relative_path: Path) -> str:
-        return self._resolve(relative_path).read_text(encoding="utf-8")
+        return self._resolve(relative_path).read_text(encoding="utf-8-sig")
 
     def save_note(self, relative_path: Path, content: str) -> None:
         target = self._resolve(relative_path)
@@ -47,4 +62,23 @@ class VaultService:
         return candidate
 
     def _is_skipped(self, relative_path: Path) -> bool:
-        return any(part.startswith(".") or part in self._SKIPPED_DIRECTORIES for part in relative_path.parts)
+        current = self._vault_root
+        for part in relative_path.parts:
+            if part.startswith(".") or part in self._SKIPPED_DIRECTORIES:
+                return True
+            current = current / part
+            try:
+                attributes = getattr(current.stat(), "st_file_attributes", 0)
+            except OSError:
+                return True
+            if attributes & (stat.FILE_ATTRIBUTE_HIDDEN | stat.FILE_ATTRIBUTE_SYSTEM):
+                return True
+        return False
+
+    @staticmethod
+    def _is_hidden(path: Path) -> bool:
+        try:
+            attributes = getattr(path.stat(), 'st_file_attributes', 0)
+            return bool(attributes & (stat.FILE_ATTRIBUTE_HIDDEN | stat.FILE_ATTRIBUTE_SYSTEM))
+        except OSError:
+            return True
